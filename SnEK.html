@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Snake Game</title>
+<style>
+  body {
+    background-color: black;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100vh;
+    margin: 0;
+    font-family: sans-serif;
+    color: white;
+  }
+  canvas {
+    background-color: black;
+    display: block;
+  }
+</style>
+</head>
+<body>
+<canvas id="gameCanvas" width="600" height="600"></canvas>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+const SCREEN_WIDTH = 600;
+const SCREEN_HEIGHT = 600;
+const UNIT_SIZE = 25;
+const DELAY = 100; // ms per tick
+
+let x = [], y = [];
+let bodyParts = 5;
+let applesEaten = 0;
+let highScore = 0;
+
+let appleX, appleY;
+let specialAppleX, specialAppleY;
+let specialAppleActive = false;
+let specialAppleTimer = 0;
+
+let direction = 'R';
+let paused = false;
+let showGrid = true;
+
+let growthPending = 0;
+
+function initSnake() {
+    x = [];
+    y = [];
+    let startX = Math.floor(SCREEN_WIDTH/2/UNIT_SIZE) * UNIT_SIZE;
+    let startY = Math.floor(SCREEN_HEIGHT/2/UNIT_SIZE) * UNIT_SIZE;
+    for(let i=0;i<bodyParts;i++){
+        x[i] = startX - i*UNIT_SIZE;
+        y[i] = startY;
+    }
+}
+
+function randomPos() {
+    return Math.floor(Math.random()*(SCREEN_WIDTH/UNIT_SIZE)) * UNIT_SIZE;
+}
+
+function spawnApple() {
+    do {
+        appleX = randomPos();
+        appleY = randomPos();
+    } while (isOnSnake(appleX, appleY));
+    
+    // 20% chance to spawn golden apple
+    if(!specialAppleActive && Math.random() < 0.2){
+        spawnSpecialApple();
+    }
+}
+
+function spawnSpecialApple() {
+    const MIN_DISTANCE = 5*UNIT_SIZE;
+    do {
+        specialAppleX = randomPos();
+        specialAppleY = randomPos();
+    } while(isOnSnake(specialAppleX, specialAppleY) ||
+        Math.abs(specialAppleX - appleX) < MIN_DISTANCE &&
+        Math.abs(specialAppleY - appleY) < MIN_DISTANCE
+    );
+    specialAppleActive = true;
+    specialAppleTimer = 50; // 50 ticks = 5 seconds
+}
+
+function isOnSnake(px, py){
+    for(let i=0;i<bodyParts;i++){
+        if(x[i] === px && y[i] === py) return true;
+    }
+    return false;
+}
+
+function moveSnake() {
+    for(let i=bodyParts;i>0;i--){
+        x[i] = x[i-1];
+        y[i] = y[i-1];
+    }
+    switch(direction){
+        case 'U': y[0] -= UNIT_SIZE; break;
+        case 'D': y[0] += UNIT_SIZE; break;
+        case 'L': x[0] -= UNIT_SIZE; break;
+        case 'R': x[0] += UNIT_SIZE; break;
+    }
+    // Wrap-around
+    if(x[0] < 0) x[0] = SCREEN_WIDTH - UNIT_SIZE;
+    else if(x[0] >= SCREEN_WIDTH) x[0] = 0;
+    if(y[0] < 0) y[0] = SCREEN_HEIGHT - UNIT_SIZE;
+    else if(y[0] >= SCREEN_HEIGHT) y[0] = 0;
+
+    // Golden apple countdown
+    if(specialAppleActive){
+        specialAppleTimer--;
+        if(specialAppleTimer <= 0) specialAppleActive = false;
+    }
+
+    // Apply pending growth
+    if(growthPending>0){
+        bodyParts++;
+        growthPending--;
+    }
+}
+
+function checkApple() {
+    // Normal apple
+    if(x[0]===appleX && y[0]===appleY){
+        growthPending++;
+        applesEaten++;
+        spawnApple();
+    }
+    // Golden apple
+    if(specialAppleActive && x[0]===specialAppleX && y[0]===specialAppleY){
+        growthPending +=3;
+        applesEaten +=3;
+        specialAppleActive = false;
+    }
+}
+
+function checkCollisions(){
+    // Self collision
+    for(let i=1;i<bodyParts;i++){
+        if(x[0]===x[i] && y[0]===y[i]){
+            gameOver();
+            return true;
+        }
+    }
+    return false;
+}
+
+function gameOver(){
+    if(applesEaten > highScore) highScore = applesEaten;
+    paused = true;
+    draw();
+    clearInterval(gameInterval);
+}
+
+function draw(){
+    ctx.clearRect(0,0,SCREEN_WIDTH,SCREEN_HEIGHT);
+
+    if(showGrid){
+        ctx.strokeStyle = 'gray';
+        for(let i=0;i<SCREEN_WIDTH/UNIT_SIZE;i++){
+            ctx.beginPath();
+            ctx.moveTo(i*UNIT_SIZE,0);
+            ctx.lineTo(i*UNIT_SIZE,SCREEN_HEIGHT);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(0,i*UNIT_SIZE);
+            ctx.lineTo(SCREEN_WIDTH,i*UNIT_SIZE);
+            ctx.stroke();
+        }
+    }
+
+    // Normal apple
+    ctx.fillStyle = 'red';
+    ctx.fillRect(appleX, appleY, UNIT_SIZE, UNIT_SIZE);
+
+    // Golden apple
+    if(specialAppleActive){
+        ctx.fillStyle = 'yellow';
+        ctx.fillRect(specialAppleX, specialAppleY, UNIT_SIZE, UNIT_SIZE);
+    }
+
+    // Snake
+    for(let i=0;i<bodyParts;i++){
+        ctx.fillStyle = (i===0)?'white':'green';
+        ctx.fillRect(x[i], y[i], UNIT_SIZE, UNIT_SIZE);
+    }
+
+    // Score
+    ctx.fillStyle = 'red';
+    ctx.font = '20px sans-serif';
+    ctx.fillText("Score: "+applesEaten, 10, 20);
+    ctx.fillText("High Score: "+highScore, SCREEN_WIDTH - 140, 20);
+
+    // Pause/Game Over
+    if(paused){
+        ctx.fillStyle='white';
+        ctx.font='50px sans-serif';
+        ctx.fillText('PAUSED', SCREEN_WIDTH/2 - 100, SCREEN_HEIGHT/2);
+        ctx.font='20px sans-serif';
+        ctx.fillText('Press R to Restart', SCREEN_WIDTH/2 - 90, SCREEN_HEIGHT/2 + 40);
+    }
+}
+
+document.addEventListener('keydown', function(e){
+    switch(e.key){
+        case 'ArrowUp': if(direction!=='D') direction='U'; break;
+        case 'ArrowDown': if(direction!=='U') direction='D'; break;
+        case 'ArrowLeft': if(direction!=='R') direction='L'; break;
+        case 'ArrowRight': if(direction!=='L') direction='R'; break;
+        case 'p': case 'P': paused = !paused; break;
+        case 'g': case 'G': if(paused) showGrid = !showGrid; break;
+        case 'r': case 'R': restartGame(); break;
+    }
+});
+
+function restartGame(){
+    bodyParts = 5;
+    applesEaten = 0;
+    direction='R';
+    growthPending=0;
+    paused=false;
+    initSnake();
+    spawnApple();
+    clearInterval(gameInterval);
+    gameInterval = setInterval(gameLoop, DELAY);
+}
+
+function gameLoop(){
+    if(!paused){
+        moveSnake();
+        checkApple();
+        if(!checkCollisions()) draw();
+    }
+}
+
+initSnake();
+spawnApple();
+let gameInterval = setInterval(gameLoop, DELAY);
+</script>
+</body>
+</html>
